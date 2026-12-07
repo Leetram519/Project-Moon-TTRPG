@@ -32,11 +32,17 @@ and this project adheres to [Leetram Versioning](https://leetramversioning.com).
 - Added EP count and breakdown into item sheets.
 - [EasyEffects] `status.<Name>.pending` reads stacks that arrive next round or next turn.
 - [EasyEffects] `[After Clash Win]` and `[After Clash Lose]` run after both sides’ Clash Win and Clash Lose effects. Effects can use `[After Clash RESULT with CHOICE]`.
-- [Macros] Sync EasyEffects macro added. A GM can rebuild the synced EasyEffects block from each item's Effects on every actor and unlinked token. Equipped items it changes can run [On Unequip] before the sync and [On Equip] after.
+- [Macros] Sync EasyEffects macro added. A GM can rebuild the synced EasyEffects block from each item's Effects on every actor and unlinked token.
+- Added Factions. Set them up in the system settings.
+- [EasyEffects] `enemies` and `allies` use Factions.
+- [EasyEffects] `within N of`, `adjacent to` and `except` added for area effects, like `inflict 1 Burn on enemies within 1 of target except target`.
+- [EasyEffects] `let $foes = enemies`, `(count of …)` and `for each … as $e:` added. `$e` works as a target and in values like `($e.status.Burn)`. Use `{ }` to loop several statements. `{ }` also works after `require … then`.
+- [EasyEffects] Tab indents in the editor.
+- [EasyEffects] `resistance.<pool>.<type>` reads a resistance level, like `(target.resistance.hp.slash) == "weak"`.
 
 ### Changed
 
-- Choose a Skill, the Applied Tool and ammunition choices, the outfit or weapon choice for a Skill roll, the Retaliate window and the Intercept confirmation use the same window style as the Action Menu.
+- Choose a Skill, the Applied Tool and ammunition choices, the outfit or weapon choice for a Skill roll, the Retaliate window and the Intercept confirmation now use the same window style as the Action Menu.
 - Deleting an item from a sheet now asks first.
 - Weapons and tools can now be Held, Stowed or Dropped.
 - Actions taken outside your turn cost a Reaction.
@@ -72,6 +78,8 @@ and this project adheres to [Leetram Versioning](https://leetramversioning.com).
 - [EasyEffects] `With Counter` clash triggers only run for Counters now.
 - [Macros] Full Heal restores Reaction credits.
 - Skills can now cost 0 Light.
+- Neutral tokens are no longer `enemies` or `allies` in EasyEffects. They don't make or provoke Opportunity Attacks either.
+- [EasyEffects] `allies` no longer includes combatants without a token.
 
 ### Fixed
 
@@ -99,6 +107,9 @@ and this project adheres to [Leetram Versioning](https://leetramversioning.com).
 - [EasyEffects] `Rupture+`, `Tremor+`, `Sinking+`, `Burn+`, `Bleed+` and `Frostbite+` now trigger on any inflict in the clash, including next-round ones. Rupture+, Tremor+ and Sinking+ add their extra stacks next round.
 - [EasyEffects] A dice amount with a Dice So Nice flavor, like `gain 1d6[burn] Burn per 4`, now rolls one die per repeat instead of multiplying a single roll.
 - [EasyEffects] HP, ST and SP can be healed up to a max raised by `[Always Active]` `gain N maxHp`, `maxSt` or `maxSp`.
+- [EasyEffects] `enemies` and `allies` no longer drop linked characters while the GM is looking at another scene.
+- [EasyEffects] Clash bonuses like `power down evade 1 on attacker` or `on enemies` now go to that character's side of the clash instead of your own.
+- [EasyEffects] `Wasting Curse`, `Slowing Curse`, `Spreading Curse` and `Exposing Curse` now also reach the enemies next to the target.
 - `Blitz - Multi-Hit` can now stack to 2. The `Blitz - Multi-Hit`, `Multi-hit` and `Charge - Multi-hit` chat messages now say how many times to apply damage.
 
 ## [0.1.4 / INDEV-1] - 2026-10-30
