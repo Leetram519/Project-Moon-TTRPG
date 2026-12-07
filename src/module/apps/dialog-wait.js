@@ -75,7 +75,7 @@ function iconDamageType(item) {
 
 export async function itemPickerRows(items, tag, checkedId = items[0]?.id) {
   // not imported at the top (the EE parser ends up importing this file and has to load without Foundry)
-  const { buildItemEffectsTooltip } = await import("../effects/effect-summary.js");
+  const { buildItemEffectsTooltip, enrichItemDescription } = await import("../effects/effect-summary.js");
   return Promise.all(items.map(async (item) => ({
     id: item.id,
     name: item.name,
@@ -84,17 +84,19 @@ export async function itemPickerRows(items, tag, checkedId = items[0]?.id) {
     checked: item.id === checkedId,
     damageType: iconDamageType(item),
     tooltip: await buildItemEffectsTooltip(item),
+    description: await enrichItemDescription(item),
   })));
 }
 
 export async function itemPickerHost(item, meta = "") {
-  const { buildItemEffectsTooltip } = await import("../effects/effect-summary.js");
+  const { buildItemEffectsTooltip, enrichItemDescription } = await import("../effects/effect-summary.js");
   return {
     name: item.name,
     img: item.img,
     meta,
     damageType: iconDamageType(item),
     tooltip: await buildItemEffectsTooltip(item),
+    description: await enrichItemDescription(item),
   };
 }
 

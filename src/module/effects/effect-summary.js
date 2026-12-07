@@ -272,6 +272,11 @@ export async function buildItemEffectsTooltip(item) {
   </section>`;
 }
 
+export async function enrichItemDescription(item) {
+  if (!item?.system?.description) return "";
+  return TextEditor.enrichHTML(item.system.description, { rollData: item.getRollData(), relativeTo: item });
+}
+
 export function computeEffectSummary(entries = [], epMax = 0) {
   let positiveSpent = 0;
   let negativeSpent = 0;
