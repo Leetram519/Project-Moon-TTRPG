@@ -4,7 +4,7 @@ type: effect
 img: systems/projectmoonttrpg/assets/icons/Statuses/Devastation.webp
 system:
   name: ''
-  description: '<p><em>Note: This effect is not yet fully automated.</em></p>'
+  description: ''
   slug: ''
   homebrewDependencies: []
   subtype: regular
@@ -40,6 +40,8 @@ system:
   easyEffects: |-
     [On DevastatingHit]
     inflict 1 "Fragile" next round and inflict 1 "Stagger Fragile" next round;
+    inflict 1 "Fragile" next round on enemies adjacent to target;
+    inflict 1 "Stagger Fragile" next round on enemies adjacent to target;
 effects: []
 sort: 100000
 ownership:

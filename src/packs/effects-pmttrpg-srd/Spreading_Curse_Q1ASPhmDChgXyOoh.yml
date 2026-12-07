@@ -40,6 +40,7 @@ system:
   easyEffects: |-
     [On DevastatingHit]
     inflict 3 "Ruin" next round;
+    inflict 3 "Ruin" next round on enemies adjacent to target;
 effects: []
 sort: 100000
 ownership:
