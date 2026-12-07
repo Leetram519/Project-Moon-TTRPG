@@ -1,0 +1,34 @@
+@use 'pm-window-mixins' as *;
+
+.application.pm-factions {
+  .pm-factions__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 9.5rem 28px;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pm-factions__relation {
+    grid-template-columns: minmax(0, 1fr) 7.5rem minmax(0, 1fr) 28px;
+  }
+
+  .pm-factions__remove {
+    @include pmw-icon-button;
+  }
+
+  .pm-factions__add {
+    align-self: flex-start;
+  }
+
+  .pm-factions__hint {
+    margin-left: 4px;
+    color: var(--pmw-muted);
+    cursor: help;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--pmw-gold-line);
+      outline: 0;
+    }
+  }
+}

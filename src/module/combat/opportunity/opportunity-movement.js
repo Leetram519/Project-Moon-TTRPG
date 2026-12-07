@@ -11,6 +11,7 @@ import { gridSpan, gridSpanGap } from "../../canvas/spatial.js";
 import { wasMovementActionProcessed } from "../../movement/movement-actions.js";
 import { actorItems, documentId, tokenDocument, warnAbnormal } from "../../shared-helpers.js";
 import { currentTurnCombatant } from "../combatant-match.js";
+import { tokenDisposition, tokenRelation } from "../../factions.js";
 
 const OPPORTUNITY_MOVEMENT_REASONS = {
   NO_COMBAT: "no-combat",
@@ -53,13 +54,6 @@ function sameDocument(a, b) {
 
 function combatantToken(combatant) {
   return tokenDocument(combatant?.token ?? null);
-}
-
-function tokenDisposition(token) {
-  const raw = tokenDocument(token)?.disposition;
-  if (raw == null || raw === "") return null;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : null;
 }
 
 function tokenIsHidden(token) {
@@ -207,8 +201,7 @@ export function canPayOpportunityAttack(actor, { combatant, weapon, combat } = {
 function listOpportunityReactors({ combat, moverToken, moverCombatant } = {}) {
   const moverId = documentId(moverCombatant);
   const moverTokenId = documentId(moverToken) ?? documentId(combatantToken(moverCombatant));
-  const moverDisposition = tokenDisposition(moverToken);
-  if (moverDisposition == null) {
+  if (tokenDisposition(moverToken) == null) {
     warnAbnormal("mover Token disposition missing", { moverTokenId });
     return [];
   }
@@ -234,12 +227,12 @@ function listOpportunityReactors({ combat, moverToken, moverCombatant } = {}) {
     if (!actor) continue;
     if (!getGrappleRestrictions(combatant, { combat }).opportunityAttack) continue;
 
-    const disposition = tokenDisposition(token);
-    if (disposition == null) {
+    const relation = tokenRelation(token, moverToken);
+    if (relation == null) {
       warnAbnormal("token disposition missing", { combatantId, tokenId });
       continue;
     }
-    if (disposition === moverDisposition) continue;
+    if (relation !== "enemy") continue;
 
     const weapons = [];
     for (const weapon of listOpportunityWeapons(actor)) {

@@ -2,6 +2,7 @@ import type { ActorPMTTRPG } from "../module/actor/actor.js";
 import type { ItemPMTTRPG } from "../module/item/item.js";
 import type { TokenPMTTRPG } from "../module/canvas/token.js";
 import type { applyAlwaysActiveModifiers } from "../module/easy-effects/registry.js";
+import type { FactionConfig } from "../module/factions.js";
 
 // These follow src/yaml/template.yml and what ActorPMTTRPG.prepareData adds. Change them together.
 
@@ -331,6 +332,15 @@ interface ItemSystems {
 }
 
 declare module "fvtt-types/configuration" {
+  // lets us use `game.settings`, `game.actors`... without checking for them everywhere (the type check won't catch code that reads them too early during init)
+  interface AssumeHookRan {
+    ready: never;
+  }
+
+  interface SettingConfig {
+    "projectmoonttrpg.factions": FactionConfig;
+  }
+
   interface DocumentClassConfig {
     Actor: typeof ActorPMTTRPG;
     Item: typeof ItemPMTTRPG;

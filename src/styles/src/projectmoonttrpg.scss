@@ -27,6 +27,7 @@
 @include meta.load-css('global/application/change-weapons');
 @include meta.load-css('global/application/action-menu');
 @include meta.load-css('global/application/reduce-status');
+@include meta.load-css('global/application/faction-settings');
 
 .app {
   img {

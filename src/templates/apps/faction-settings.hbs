@@ -1,0 +1,60 @@
+<fieldset>
+  <legend>
+    {{localize "PMTTRPG.Factions.Title"}}
+    <span class="pm-factions__hint" tabindex="0" data-tooltip aria-label="{{localize "PMTTRPG.Factions.FactionsHint"}}">
+      <i class="fa-solid fa-circle-info" inert></i>
+    </span>
+  </legend>
+  {{#each factions}}
+  <div class="pm-factions__row">
+    <input type="hidden" name="factions.{{@index}}.id" value="{{id}}">
+    <input type="text" name="factions.{{@index}}.name" value="{{name}}" data-faction-id="{{id}}"
+      placeholder="{{localize "PMTTRPG.Factions.Name"}}" aria-label="{{localize "PMTTRPG.Factions.Name"}}">
+    <select name="factions.{{@index}}.disposition" aria-label="{{localize "PMTTRPG.Factions.Disposition"}}">
+      {{selectOptions @root.dispositions selected=disposition localize=true}}
+    </select>
+    <button type="button" class="pm-factions__remove" data-action="removeFaction" data-index="{{@index}}"
+      data-tooltip aria-label="{{localize "PMTTRPG.Factions.RemoveFaction"}}">
+      <i class="fa-solid fa-trash" inert></i>
+    </button>
+  </div>
+  {{else}}
+  <p class="action-weapon-form__hint">{{localize "PMTTRPG.Factions.Empty"}}</p>
+  {{/each}}
+  <button type="button" class="pm-window__button pm-factions__add" data-action="addFaction">
+    <i class="fa-solid fa-plus" inert></i>
+    <span>{{localize "PMTTRPG.Factions.AddFaction"}}</span>
+  </button>
+</fieldset>
+
+<fieldset>
+  <legend>
+    {{localize "PMTTRPG.Factions.Relations"}}
+    <span class="pm-factions__hint" tabindex="0" data-tooltip aria-label="{{localize "PMTTRPG.Factions.RelationsHint"}}">
+      <i class="fa-solid fa-circle-info" inert></i>
+    </span>
+  </legend>
+  {{#each relations}}
+  <div class="pm-factions__row pm-factions__relation">
+    <select name="relations.{{@index}}.a" aria-label="{{localize "PMTTRPG.Factions.Field"}}">
+      {{selectOptions @root.factionChoices selected=a}}
+    </select>
+    <select name="relations.{{@index}}.disposition" aria-label="{{localize "PMTTRPG.Factions.Relation"}}">
+      {{selectOptions @root.relationChoices selected=disposition localize=true}}
+    </select>
+    <select name="relations.{{@index}}.b" aria-label="{{localize "PMTTRPG.Factions.OtherFaction"}}">
+      {{selectOptions @root.factionChoices selected=b}}
+    </select>
+    <button type="button" class="pm-factions__remove" data-action="removeRelation" data-index="{{@index}}"
+      data-tooltip aria-label="{{localize "PMTTRPG.Factions.RemoveRelation"}}">
+      <i class="fa-solid fa-trash" inert></i>
+    </button>
+  </div>
+  {{/each}}
+  <button type="button" class="pm-window__button pm-factions__add" data-action="addRelation" {{disabled (not canAddRelation)}}>
+    <i class="fa-solid fa-plus" inert></i>
+    <span>{{localize "PMTTRPG.Factions.AddRelation"}}</span>
+  </button>
+</fieldset>
+
+{{> "systems/projectmoonttrpg/templates/apps/parts/reactive-dialog-footer.hbs"}}

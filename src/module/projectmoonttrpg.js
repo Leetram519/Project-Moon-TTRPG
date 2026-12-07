@@ -57,6 +57,7 @@ import { registerChoiceDialogSocket } from "./easy-effects/choice-dialog.js";
 import { registerGmRouteSocket } from "./easy-effects/gm-route.js";
 import { registerStatusTray, registerStatusTraySettings } from "./apps/status-tray.js";
 import { registerWorldEasyEffectsSettings } from "./apps/easy-effects-editor.js";
+import { registerFactions } from "./apps/faction-settings.js";
 import { eeFlagsAPI } from "./apps/ee-flag-inspector.js";
 import { buildEasyEffectsFromHostEffects, isEasyEffectsSyncDirty, splitManagedRegion, syncEasyEffectsFromHostEffects } from "./easy-effects/sync-from-effects.js";
 import { getActorWeaponDamageType, isSelectableDamageType } from "./damage-application.js";
@@ -409,6 +410,7 @@ Hooks.once("init", async function() {
   registerTokenStatusBadgeSettings();
   registerActionFeedbackSettings();
   registerOpportunityClientControls();
+  registerFactions();
   try {
     registerWorldEasyEffectsSettings();
   } catch (err) {
