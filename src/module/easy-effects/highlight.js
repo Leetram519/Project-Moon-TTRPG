@@ -22,7 +22,7 @@ const PATH_SEGMENTS = new Set([
   "before", "after", "max",
   "squares", "spaces", "movement", "forced", "method",
   "value", "rolledvalue", "number", "tag", "tags",
-  "uuid", "name", "id",
+  "uuid", "name", "id", "faction",
   "attr", "stat", "rank", "resistance",
   "hp", "st", "sp", "light",
   "reaction", "kind", "consumed", "offturn", "recycled", "reactionsused",

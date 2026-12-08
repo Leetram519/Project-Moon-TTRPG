@@ -1499,6 +1499,7 @@ Narrow them down with `within N of <who>` / `adjacent to <who>` / `except <who>`
 | `self.status.Tremor.pending`                                                     | Stacks of Tremor waiting to arrive (`next round` / `next turn`). Not counted in `status.Tremor` |
 | `self.flag.<key>` / `item.flag.<key>` / `combat.flag.<key>` / `event.flag.<key>` | Metadata flag (missing is 0)                                                                  |
 | `self.uuid` / `self.id` / `self.name`                                            | This actor’s UUID / id / name (`(self)` alone -> name)                                        |
+| `self.faction`                                                                   | This actor’s faction name (empty if none)                                                     |
 | `item.origin`                                                                    | Applier UUID on the status/item running this script                                           |
 | `originator` / `originator.name` / `.uuid`                                       | Who applied this status (status scripts; bare -> name)                                        |
 | `clash.margin`                                                                   | How much the winner won by on `[Clash Win]`. On `[Clash Lose]`: defender roll − attacker roll |

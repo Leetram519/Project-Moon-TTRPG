@@ -41,6 +41,12 @@ export function tokenFactionId(token: FactionToken): string | null {
   return typeof id === "string" && id ? id : null;
 }
 
+export function tokenFactionName(token: FactionToken): string {
+  const id = tokenFactionId(token);
+  if (!id) return "";
+  return getFactionConfig().factions.find((faction) => faction.id === id)?.name ?? "";
+}
+
 export function tokenDisposition(token: FactionToken): number | null {
   const raw = tokenDocument(token)?.disposition;
   if (raw == null || raw === "") return null;

@@ -35,10 +35,11 @@ and this project adheres to [Leetram Versioning](https://leetramversioning.com).
 - [Macros] Sync EasyEffects macro added. A GM can rebuild the synced EasyEffects block from each item's Effects on every actor and unlinked token.
 - Added Factions. Set them up in the system settings.
 - [EasyEffects] `enemies` and `allies` use Factions.
+- [EasyEffects] `self.faction` reads a character's Faction name, for example: `require (target.faction) == "Rats" then …`.
 - [EasyEffects] `within N of`, `adjacent to` and `except` added for area effects, like `inflict 1 Burn on enemies within 1 of target except target`.
 - [EasyEffects] `let $foes = enemies`, `(count of …)` and `for each … as $e:` added. `$e` works as a target and in values like `($e.status.Burn)`. Use `{ }` to loop several statements. `{ }` also works after `require … then`.
 - [EasyEffects] Tab indents in the editor.
-- [EasyEffects] `resistance.<pool>.<type>` reads a resistance level, like `(target.resistance.hp.slash) == "weak"`.
+- [EasyEffects] `resistance.<pool>.<type>` reads a resistance level, for example: `(target.resistance.hp.slash) == "weak"`.
 
 ### Changed
 

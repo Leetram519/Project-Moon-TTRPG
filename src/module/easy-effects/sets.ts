@@ -13,6 +13,12 @@ export type SetFilter =
   | { kind: "adjacent"; to: SetActor }
   | { kind: "except"; actor: SetActor };
   
+export function combatToken(combat: Combat.Implementation | null, actor: SetActor): SetToken | null {
+  const key = actorIdentityKey(actor);
+  const combatant = key ? combat?.combatants.find((entry) => !!entry.token && actorIdentityKey(entry.actor) === key) : undefined;
+  return combatant?.token ?? actorTokenDocument(actor);
+}
+
 export function selectSet(
   combat: Combat.Implementation,
   self: SetActor | null,
@@ -20,18 +26,10 @@ export function selectSet(
   filters: SetFilter[] = [],
 ): SetActor[] {
   const actors: SetActor[] = [];
-  const tokens = new Map<string, SetToken>();
   for (const combatant of combat.combatants) {
-    const actor = combatant.actor;
-    if (!actor) continue;
-    actors.push(actor);
-    const key = actorIdentityKey(actor);
-    if (key && combatant.token && !tokens.has(key)) tokens.set(key, combatant.token);
+    if (combatant.actor) actors.push(combatant.actor);
   }
-  const tokenOf = (actor: SetActor): SetToken | null => {
-    const key = actorIdentityKey(actor);
-    return (key ? tokens.get(key) : undefined) ?? actorTokenDocument(actor);
-  };
+  const tokenOf = (actor: SetActor): SetToken | null => combatToken(combat, actor);
 
   let picked: SetActor[] = selectRelativeActors(actors, self, base, (a: SetActor, b: SetActor) => tokenRelation(tokenOf(a), tokenOf(b))) ?? [];
   for (const filter of filters) picked = picked.filter((actor) => keeps(filter, actor, tokenOf));

@@ -32,7 +32,8 @@ import { applyMathOp, applyMathCall } from "./numeric-expr.js";
 import { clampPoolValue } from "../pool-clamp.js";
 import { resolveResistance } from "../damage-application.js";
 import { resolveBurstBurster, sameActor } from "./burst-roles.js";
-import { selectSet } from "./sets.js";
+import { combatToken, selectSet } from "./sets.js";
+import { tokenFactionName } from "../factions.js";
 import { showDiceForRoll } from "../utility.js";
 
 // Me and the boi's hate infinite recursion
@@ -811,6 +812,7 @@ function resolvePath(segments, context) {
     if (sub[0] === "uuid") return actor.uuid ?? "";
     if (sub[0] === "id") return actor.id ?? "";
     if (sub[0] === "name") return actor.name ?? "";
+    if (sub[0] === "faction") return tokenFactionName(combatToken(resolveEncounterCombat(context), actor) ?? actor.prototypeToken);
     const shorthand = resolvePathShorthand(actor, sub[0]);
     if (shorthand !== null) return shorthand;
   }
