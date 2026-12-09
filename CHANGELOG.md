@@ -112,6 +112,7 @@ and this project adheres to [Leetram Versioning](https://leetramversioning.com).
 - [EasyEffects] Clash bonuses like `power down evade 1 on attacker` or `on enemies` now go to that character's side of the clash instead of your own.
 - [EasyEffects] `Wasting Curse`, `Slowing Curse`, `Spreading Curse` and `Exposing Curse` now also reach the enemies next to the target.
 - `Blitz - Multi-Hit` can now stack to 2. The `Blitz - Multi-Hit`, `Multi-hit` and `Charge - Multi-hit` chat messages now say how many times to apply damage.
+- [EasyEffects] `instant` no longer makes its `[Clash Lose]` run twice.
 
 ## [0.1.4 / INDEV-1] - 2026-10-30
 
