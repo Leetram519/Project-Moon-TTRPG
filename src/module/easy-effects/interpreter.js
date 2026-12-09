@@ -30,7 +30,10 @@ import { runAsOwnerOrGM, runEEMetaPatch } from "./gm-route.js";
 import { parseAccessorExpression } from "./parser.js";
 import { applyMathOp, applyMathCall } from "./numeric-expr.js";
 import { clampPoolValue } from "../pool-clamp.js";
-import { resolveBurstBurster, sameActor, selectRelativeActors } from "./burst-roles.js";
+import { resolveResistance } from "../damage-application.js";
+import { resolveBurstBurster, sameActor } from "./burst-roles.js";
+import { combatToken, selectSet } from "./sets.js";
+import { tokenFactionName } from "../factions.js";
 import { showDiceForRoll } from "../utility.js";
 
 // Me and the boi's hate infinite recursion
@@ -67,6 +70,25 @@ function lookupVariable(context, name) {
   return vars.get(name);
 }
 
+function isVariableRef(value) {
+  return typeof value === "string" && value.startsWith("$");
+}
+
+function valueOfVariable(context, name) {
+  const value = lookupVariable(context, name);
+  if (Array.isArray(value)) throw new InterpretError(`'$${name}' is a list; read it with (count of $${name})`);
+  if (value?.documentName === "Actor") {
+    throw new InterpretError(`'$${name}' is a character; read something on it like ($${name}.hp)`);
+  }
+  return value;
+}
+
+function variableActor(context, name) {
+  const value = lookupVariable(context, name);
+  if (value?.documentName === "Actor") return value;
+  throw new InterpretError(Array.isArray(value) ? `'$${name}' is a list, not one character` : `'$${name}' isn't a character`);
+}
+
 function declareVariable(context, name, value) {
   if (!(context._eeVars instanceof Map)) context._eeVars = new Map();
   if (context._eeVars.has(name)) {
@@ -94,7 +116,8 @@ async function evaluateExpr(node, context) {
     case "Dice":
       return evaluateDiceFormula(node.formula, context);
     case "Path":  return resolvePath(node.segments, context);
-    case "Variable": return lookupVariable(context, node.name);
+    case "Variable": return valueOfVariable(context, node.name);
+    case "Count": return resolveList(node.list, context).length;
     case "Percent": return await resolvePercentExpr(node.expr, context, evaluateExpr);
     case "EffectN":
       return Math.max(0, Number(context.effectN) || 0);
@@ -123,7 +146,11 @@ function evaluateExprSync(node, context) {
       console.warn("[EasyEffects] Dice expressions are not allowed in [Always Active]; returning 0.");
       return 0;
     case "Path": return resolvePath(node.segments, context);
-    case "Variable": return lookupVariable(context, node.name);
+    case "Variable": return valueOfVariable(context, node.name);
+    case "Count":
+      if (!context._alwaysActive) return resolveList(node.list, context).length;
+      console.warn("[EasyEffects] 'count of' is not allowed in [Always Active]; returning 0.");
+      return 0;
     case "Percent": return resolvePercentExpr(node.expr, context, evaluateExprSync);
     case "EffectN":
       return Math.max(0, Number(context.effectN) || 0);
@@ -311,6 +338,10 @@ function resolveContextActor(name, context) {
   return context[name] ?? null;
 }
 
+function resolveActorRef(name, context) {
+  return isVariableRef(name) ? variableActor(context, name.slice(1)) : resolveContextActor(name, context);
+}
+
 function resolveEffectSourceLabel(context) {
   const name = String(context?.item?.name ?? "").trim();
   if (name) return name;
@@ -346,6 +377,7 @@ function resolveFlagHost(host, context) {
   if (FLAG_ACTOR_HOSTS.has(host)) {
     return { kind: "doc", doc: resolveContextActor(host, context), label: host };
   }
+  if (isVariableRef(host)) return { kind: "doc", doc: variableActor(context, host.slice(1)), label: host };
   return null;
 }
 
@@ -752,7 +784,7 @@ function resolvePath(segments, context) {
     return 0;
   }
 
-  const actor = resolveContextActor(root, context);
+  const actor = resolveActorRef(root, context);
   if (!actor) { console.warn(`[EasyEffects] Path root '${root}' not in context.`); return 0; }
 
   const sub = segments.slice(1);
@@ -780,6 +812,7 @@ function resolvePath(segments, context) {
     if (sub[0] === "uuid") return actor.uuid ?? "";
     if (sub[0] === "id") return actor.id ?? "";
     if (sub[0] === "name") return actor.name ?? "";
+    if (sub[0] === "faction") return tokenFactionName(combatToken(resolveEncounterCombat(context), actor) ?? actor.prototypeToken);
     const shorthand = resolvePathShorthand(actor, sub[0]);
     if (shorthand !== null) return shorthand;
   }
@@ -795,6 +828,10 @@ function resolvePath(segments, context) {
     if (sub.length === 2) return Number(bag?.value) || 0;
     const walkedAttr = walkObjectPath(bag, sub.slice(2));
     if (walkedAttr !== undefined) return coerceActorPathValue(walkedAttr);
+  }
+
+  if (sub[0] === "resistance" && sub.length === 3) {
+    return resolveResistance(actor, String(sub[1]).toLowerCase(), String(sub[2]).toLowerCase())?.key ?? "";
   }
 
   const walked = walkActorPath(actor, sub);
@@ -932,6 +969,16 @@ function _resolveClashBonusSide(context, actionTarget) {
   return wantTarget ? "defender" : "attacker";
 }
 
+function _clashBonusSides(context, actionTarget) {
+  if (actionTarget === "self" || actionTarget === "target") return [_resolveClashBonusSide(context, actionTarget)];
+  const actors = resolveTargets(actionTarget, context);
+  const sides = ["attacker", "defender"].filter((side) => actors.some((actor) => sameActor(actor, context[side])));
+  if (!sides.length && actors.length && SINGLE_TARGETS.has(actionTarget)) {
+    console.warn(`[EasyEffects] Clash bonus on '${actionTarget}' ignored: they aren't in this clash.`);
+  }
+  return sides;
+}
+
 function _clashBonusBagForSelf(context) {
   const clash = context.clash;
   if (!clash?.bonuses) return {};
@@ -953,13 +1000,9 @@ function _applyClashBonus(context, field, delta, actionTarget = "self") {
   }
   const bonuses = context.clash.bonuses;
   if (bonuses.attacker && bonuses.defender) {
-    const side = _resolveClashBonusSide(context, actionTarget);
-    const bag = bonuses[side];
-    if (!bag) {
-      console.warn(`[EasyEffects] Clash bonus side '${side}' missing; ignored.`);
-      return;
+    for (const side of _clashBonusSides(context, actionTarget)) {
+      bonuses[side][field] = (bonuses[side][field] ?? 0) + delta;
     }
-    bag[field] = (bag[field] ?? 0) + delta;
     return;
   }
   bonuses[field] = (bonuses[field] ?? 0) + delta;
@@ -1585,7 +1628,7 @@ function resolveHasFlag(flagNode, context) {
 
 function resolveFlag(flagNode, context) {
   if (flagNode.flag === "hasFlag") return resolveHasFlag(flagNode, context);
-  const actor = resolveContextActor(flagNode.target, context);
+  const actor = resolveActorRef(flagNode.target, context);
   if (!actor) return 0;
   switch (flagNode.flag) {
     case "isStaggered": return actor.system.attributes?.staggered?.value ? 1 : 0;
@@ -1672,6 +1715,7 @@ function evaluateConditionSync(condition, context) {
 // ── Target resolution ─────────────────────────────────────────────────────────
 
 const SINGLE_TARGETS = new Set(["self", "target", "ally", "attacker", "originator", "burster", "burstee", "healer"]);
+const MULTI_TARGETS = new Set(["enemies", "allies", "all"]);
 
 function resolveTargets(targetName, context) {
   if (SINGLE_TARGETS.has(targetName)) {
@@ -1679,30 +1723,42 @@ function resolveTargets(targetName, context) {
     if (!actor) { console.warn(`[EasyEffects] Target '${targetName}' not in context.`); return []; }
     return [actor];
   }
-  const combat = game.combat;
-  if (!combat) { console.warn("[EasyEffects] Multi-target used but no active combat."); return []; }
-  const self = context.self;
-  const all = combat.combatants.map(c => c.actor).filter(Boolean);
-  const grouped = selectRelativeActors(all, self, targetName, _isEnemy);
-  if (!grouped) {
-    console.warn(`[EasyEffects] Unknown target '${targetName}'`);
+  if (isVariableRef(targetName)) {
+    const value = lookupVariable(context, targetName.slice(1));
+    return Array.isArray(value) ? [...value] : [variableActor(context, targetName.slice(1))];
+  }
+  const set = typeof targetName === "string" ? { base: targetName, filters: [] } : targetName;
+  if (!MULTI_TARGETS.has(set?.base)) {
+    console.warn(`[EasyEffects] Unknown target '${set?.base ?? targetName}'`);
     return [];
   }
-  return grouped;
+  const combat = game.combat;
+  if (!combat) { console.warn("[EasyEffects] Multi-target used but no active combat."); return []; }
+  const filters = [];
+  for (const filter of set.filters ?? []) {
+    if (filter.kind === "except") {
+      const actor = resolveContextActor(filter.actor, context);
+      if (actor) filters.push({ kind: "except", actor });
+      continue;
+    }
+    const role = filter.kind === "within" ? filter.of : filter.to;
+    const ref = resolveContextActor(role, context);
+    if (!ref) {
+      console.warn(`[EasyEffects] '${set.base} ${filter.kind === "within" ? "within N of" : "adjacent to"} ${role}' picked no one: '${role}' isn't set here.`);
+      return [];
+    }
+    filters.push(filter.kind === "within"
+      ? { kind: "within", squares: resolveAmountSync(filter.amount, context), of: ref }
+      : { kind: "adjacent", to: ref });
+  }
+  return selectSet(combat, context.self ?? null, set.base, filters);
 }
 
-function tokenDisposition(actor) {
-  if (!actor) return null;
-  if (actor.isToken) return actor.token?.disposition ?? null;
-  const token = actor.getActiveTokens?.(true)?.[0] ?? null;
-  return token?.document?.disposition ?? null;
-}
-
-function _isEnemy(other, self) {
-  const selfDisposition = tokenDisposition(self);
-  const otherDisposition = tokenDisposition(other);
-  if (selfDisposition == null || otherDisposition == null) return false;
-  return otherDisposition !== selfDisposition;
+function resolveList(list, context) {
+  if (!isVariableRef(list)) return resolveTargets(list, context);
+  const value = lookupVariable(context, list.slice(1));
+  if (Array.isArray(value)) return value;
+  throw new InterpretError(`'${list}' isn't a list`);
 }
 
 /**
@@ -1745,74 +1801,114 @@ export async function execute(ast, trigger, context) {
     const statusFilter = statusApplyFilterFromContext(execContext);
 
     for (const stmt of block.statements) {
-      try {
-        if (stmt.polarity && stmt.polarity !== execContext.effectMode) continue;
-        if (!statementAllowedByStatusFilter(stmt, statusFilter)) continue;
-
-        const actions = stmt.actions ?? [];
-        const allowedActions = actions.filter((action) => actionAllowedByStatusFilter(action, statusFilter));
-        if (actions.length && !allowedActions.length) continue;
-
-        if (stmt.type === "LetStatement") {
-          await runLetStatement(stmt, execContext);
-          continue;
-        }
-
-        if (stmt.type === "DialogStatement") {
-          await runDialogStatement(stmt, ast, execContext, dialogDepth);
-          continue;
-        }
-
-        if (stmt.type === "MessageStatement") {
-          await runMessageStatement(stmt, execContext);
-          continue;
-        }
-
-        if (stmt.type === "RollStatement") {
-          const total = await evaluateDiceFormula(stmt.formula, execContext);
-          await commitNamedRoll(execContext, {
-            formula: stmt.formula,
-            bind: stmt.bind ?? null,
-            tag: stmt.tag ?? null,
-            total,
-          });
-          continue;
-        }
-
-        if (stmt.condition && !(await evaluateCondition(stmt.condition, execContext))) continue;
-
-        if (stmt.roll) {
-          await applyRollToContext(stmt.roll.formula, execContext, stmt.roll.bind ?? null);
-        }
-
-        if (stmt.postCondition && !(await evaluateCondition(stmt.postCondition, execContext))) continue;
-
-        if (stmt.reactionSpend && !(await payScriptReactions(stmt.reactionSpend, execContext))) continue;
-
-        let inheritedTarget = "self";
-        for (const action of allowedActions) {
-          const isFlagAction = action.noun === "flag";
-          const effectiveTarget = action.target ?? inheritedTarget;
-          if (action.target && !isFlagAction) inheritedTarget = action.target;
-
-          const handler = ACTION_HANDLERS[action.verb];
-          if (!handler) { console.warn(`[EasyEffects] Unknown verb '${action.verb}'`); continue; }
-          if (EE_MUTATION_BARRIER_VERBS.has(action.verb)) {
-            await flushContextEmission(execContext);
-          }
-          if (isFlagAction) {
-            await handler({ ...action, target: action.target }, execContext);
-            continue;
-          }
-
-          const { amount, formula } = await resolveActionAmount(action, execContext);
-          await handler({ ...action, target: effectiveTarget }, execContext, amount, { formula });
-        }
-      } catch (err) {
-        console.error(`[EasyEffects] Error in statement:`, stmt, err);
-        ui.notifications?.error(`EasyEffects error: ${err.message}`);
-      }
+      await runStatement(stmt, ast, execContext, dialogDepth, statusFilter);
     }
+  }
+}
+
+async function runStatement(stmt, ast, execContext, dialogDepth, statusFilter) {
+  try {
+    if (stmt.polarity && stmt.polarity !== execContext.effectMode) return;
+    if (!statementAllowedByStatusFilter(stmt, statusFilter)) return;
+
+    const actions = stmt.actions ?? [];
+    const allowedActions = actions.filter((action) => actionAllowedByStatusFilter(action, statusFilter));
+    if (actions.length && !allowedActions.length) return;
+
+    if (stmt.type === "LetStatement") {
+      await runLetStatement(stmt, execContext);
+      return;
+    }
+
+    if (stmt.type === "ForEachStatement") {
+      await runForEachStatement(stmt, ast, execContext, dialogDepth, statusFilter);
+      return;
+    }
+
+    if (stmt.type === "DialogStatement") {
+      await runDialogStatement(stmt, ast, execContext, dialogDepth);
+      return;
+    }
+
+    if (stmt.type === "MessageStatement") {
+      await runMessageStatement(stmt, execContext);
+      return;
+    }
+
+    if (stmt.type === "RollStatement") {
+      const total = await evaluateDiceFormula(stmt.formula, execContext);
+      await commitNamedRoll(execContext, {
+        formula: stmt.formula,
+        bind: stmt.bind ?? null,
+        tag: stmt.tag ?? null,
+        total,
+      });
+      return;
+    }
+
+    if (stmt.condition && !(await evaluateCondition(stmt.condition, execContext))) return;
+
+    if (stmt.roll) {
+      await applyRollToContext(stmt.roll.formula, execContext, stmt.roll.bind ?? null);
+    }
+
+    if (stmt.postCondition && !(await evaluateCondition(stmt.postCondition, execContext))) return;
+
+    if (stmt.type === "StatementGroup") {
+      await runStatementGroup(stmt, ast, execContext, dialogDepth, statusFilter);
+      return;
+    }
+
+    if (stmt.reactionSpend && !(await payScriptReactions(stmt.reactionSpend, execContext))) return;
+
+    let inheritedTarget = "self";
+    for (const action of allowedActions) {
+      const isFlagAction = action.noun === "flag";
+      const effectiveTarget = action.target ?? inheritedTarget;
+      if (action.target && !isFlagAction) inheritedTarget = action.target;
+
+      const handler = ACTION_HANDLERS[action.verb];
+      if (!handler) { console.warn(`[EasyEffects] Unknown verb '${action.verb}'`); continue; }
+      if (EE_MUTATION_BARRIER_VERBS.has(action.verb)) {
+        await flushContextEmission(execContext);
+      }
+      if (isFlagAction) {
+        await handler({ ...action, target: action.target }, execContext);
+        continue;
+      }
+
+      const { amount, formula } = await resolveActionAmount(action, execContext);
+      await handler({ ...action, target: effectiveTarget }, execContext, amount, { formula });
+    }
+  } catch (err) {
+    console.error(`[EasyEffects] Error in statement:`, stmt, err);
+    ui.notifications?.error(`EasyEffects error: ${err.message}`);
+  }
+}
+
+async function runForEachStatement(stmt, ast, context, dialogDepth, statusFilter) {
+  const vars = context._eeVars;
+  if (vars.has(stmt.name)) throw new InterpretError(`Variable '$${stmt.name}' is already declared`);
+  const members = resolveList(stmt.list, context);
+  try {
+    for (const member of members) {
+      vars.set(stmt.name, member);
+      context._amountSnapshots = new WeakMap();
+      await runStatement(stmt.body, ast, context, dialogDepth, statusFilter);
+    }
+  } finally {
+    vars.delete(stmt.name);
+  }
+}
+
+async function runStatementGroup(group, ast, context, dialogDepth, statusFilter) {
+  const vars = context._eeVars;
+  const outer = new Set(vars.keys());
+  try {
+    for (const stmt of group.statements) await runStatement(stmt, ast, context, dialogDepth, statusFilter);
+  } finally {
+    // a let made inside brackets will only lasts until the closing bracket
+    for (const name of [...vars.keys()]) if (!outer.has(name)) vars.delete(name);
   }
 }
 
@@ -1888,7 +1984,7 @@ function isCreditGrant(action) {
 }
 
 async function runLetStatement(stmt, context) {
-  const value = await evaluateExpr(stmt.expr, context);
+  const value = stmt.list ? resolveList(stmt.list, context) : await evaluateExpr(stmt.expr, context);
   declareVariable(context, stmt.name, value);
 }
 
@@ -2047,6 +2143,7 @@ export function executeAlwaysActive(ast, prepareContext) {
     combat: prepareContext.combat ?? globalThis.game?.combat ?? null,
     _eeVars: new Map(),
     _amountSnapshots: new WeakMap(),
+    _alwaysActive: true,
   };
 
   for (const block of ast.blocks) {

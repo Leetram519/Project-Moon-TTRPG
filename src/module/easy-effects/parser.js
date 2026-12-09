@@ -29,6 +29,8 @@ import { ACTION_KINDS } from "../action-economy/kinds.js";
 const SINGLE_TARGETS = new Set(["self", "target", "ally", "attacker", "originator", "burster", "burstee", "healer"]);
 const MULTI_TARGETS  = new Set(["enemies", "allies", "all"]);
 const ALL_TARGETS    = new Set([...SINGLE_TARGETS, ...MULTI_TARGETS]);
+const SET_FILTER_WORDS = new Set(["within", "adjacent", "except"]);
+const STATEMENT_END_TOKENS = new Set(["SEMICOLON", "NEWLINE", "EOF", "TRIGGER", "RBRACE"]);
 const FLAG_KEYWORDS  = new Set(["isStaggered", "isPanicking", "hasStatus", "hasFlag"]);
 const FLAG_HOSTS = new Set([...SINGLE_TARGETS, "event", "item", "combat"]);
 const MUL_OPS = new Set(["*", "/", "%", "//", "//f", "//c"]);
@@ -49,6 +51,49 @@ function packConditions(conditions) {
   return { type: "And", conditions };
 }
 
+function readSetFilters(p, readAmount) {
+  const filters = [];
+  while (isSetFilterTok(p.peek())) {
+    const word = p.advance().value;
+    if (word === "within") {
+      const amount = readAmount();
+      if (hasDice(amount)) throw new ParseError("A 'within' distance can't be a dice roll", p.peek());
+      expectWord(p, "of");
+      filters.push({ kind: "within", amount, of: readSetFilterRole(p, "within N of") });
+    } else if (word === "adjacent") {
+      expectWord(p, "to");
+      filters.push({ kind: "adjacent", to: readSetFilterRole(p, "adjacent to") });
+    } else {
+      filters.push({ kind: "except", actor: readSetFilterRole(p, "except") });
+    }
+  }
+  return filters;
+}
+
+function hasDice(node) {
+  if (!node || typeof node !== "object") return false;
+  if (node.type === "DICE" || node.type === "Dice") return true;
+  return Object.values(node).some(hasDice);
+}
+
+function isSetFilterTok(tok) {
+  return tok?.type === "IDENT" && SET_FILTER_WORDS.has(tok.value);
+}
+
+function expectWord(p, word) {
+  const tok = p.peek();
+  if (tok?.value !== word) throw new ParseError(`Expected '${word}' but got '${tok?.value}'`, tok);
+  p.advance();
+}
+
+function readSetFilterRole(p, after) {
+  const tok = p.peek();
+  if (!SINGLE_TARGETS.has(tok?.value)) {
+    throw new ParseError(`Expected one character (${SINGLE_TARGET_HINT}) after '${after}', got '${tok?.value}'`, tok);
+  }
+  return p.advance().value;
+}
+
 export {
   canonicalizeProcName,
   isReservedProcName,
@@ -62,7 +107,7 @@ export function parse(source) {
 }
 
 class Parser {
-  constructor(tokens) { this.tokens = tokens; this.pos = 0; }
+  constructor(tokens) { this.tokens = tokens; this.pos = 0; this.loopNames = []; }
 
   skipNewlines() {
     while (this.tokens[this.pos]?.type === "NEWLINE") this.pos++;
@@ -84,10 +129,29 @@ class Parser {
     if (!(this.check("KEYWORD", "on") || this.check("KEYWORD", "to"))) return null;
     this.consume("KEYWORD");
     const tok = this.peek();
-    if (!ALL_TARGETS.has(tok.value)) {
+    if (tok.type !== "VARIABLE" && !ALL_TARGETS.has(tok.value)) {
       throw new ParseError(`Expected target after 'on'/'to', got '${tok.value}'`, tok);
     }
-    return this.consume("KEYWORD").value;
+    const target = tok.type === "VARIABLE" ? `$${this.advance().value}` : this.consume("KEYWORD").value;
+    if (MULTI_TARGETS.has(target)) return this._parseOptionalSetFilters(target);
+    if (isSetFilterTok(this.peek())) {
+      throw new ParseError(`'${this.peek().value}' only works after enemies, allies or all`, this.peek());
+    }
+    return target;
+  }
+
+  _parseOptionalSetFilters(base) {
+    const filters = readSetFilters(this, () => this._parseAmountExpr({ required: true }));
+    return filters.length ? { type: "Set", base, filters } : base;
+  }
+
+  _parseListRef(after) {
+    if (this.check("VARIABLE")) return `$${this.consume("VARIABLE").value}`;
+    const tok = this.peek();
+    if (tok.type !== "KEYWORD" || !MULTI_TARGETS.has(tok.value)) {
+      throw new ParseError(`Expected enemies, allies, all or a $list after '${after}', got '${tok.value}'`, tok);
+    }
+    return this._parseOptionalSetFilters(this.consume("KEYWORD").value);
   }
 
   /** Actor role passed as `target` in the nested proc. */
@@ -157,7 +221,7 @@ class Parser {
 
     if (this.pos > start) return;
 
-    if (tok?.type === "EOF" || tok?.type === "TRIGGER") return;
+    if (tok?.type === "EOF" || tok?.type === "TRIGGER" || tok?.type === "RBRACE") return;
 
     throw new ParseError(
       `Expected ';' or newline to end statement, got ${tok.type} ('${tok.value}')`,
@@ -228,11 +292,13 @@ class Parser {
 
   _isFlagHostAhead() {
     const tok = this.peek();
+    if (tok?.type === "VARIABLE") return true;
     return !!tok && FLAG_HOSTS.has(tok.value) && (tok.type === "KEYWORD" || tok.type === "IDENT");
   }
 
   _parseFlagHost() {
     const tok = this.peek();
+    if (tok?.type === "VARIABLE") return `$${this.advance().value}`;
     if (MULTI_TARGETS.has(tok?.value)) {
       throw new ParseError(`Flags cannot target '${tok.value}'; use a single host`, tok);
     }
@@ -428,6 +494,8 @@ class Parser {
   }
 
   _rejectDiceFormulaOutsideAlwaysActive(stmt) {
+    if (stmt?.body) this._rejectDiceFormulaOutsideAlwaysActive(stmt.body);
+    for (const inner of stmt?.statements ?? []) this._rejectDiceFormulaOutsideAlwaysActive(inner);
     for (const action of stmt?.actions ?? []) {
       if (action?.verb === "set" && action?.noun === "diceFormula") {
         throw new ParseError(
@@ -519,7 +587,19 @@ class Parser {
   }
 
   _assertAlwaysActiveSafe(stmt) {
-    if (stmt.type === "LetStatement") return;
+    if (stmt.type === "LetStatement" && !stmt.list) return;
+    if (stmt.type === "LetStatement" || stmt.type === "ForEachStatement") {
+      throw new ParseError(
+        "[Always Active] can't read enemies, allies or all; use an event trigger",
+        this.peek()
+      );
+    }
+    if (stmt.type === "StatementGroup") {
+      throw new ParseError(
+        "[Always Active] does not allow '{ }'; put the 'require' on each statement",
+        this.peek()
+      );
+    }
     if (stmt.reactionSpend) {
       throw new ParseError(
         "[Always Active] can't spend Reactions; use an event trigger",
@@ -653,6 +733,7 @@ class Parser {
       stmt = this.parseNaturalStatement();
     }
     else if (this.check("KEYWORD", "let")) stmt = this.parseLetStatement();
+    else if (this.check("IDENT", "for") && this._peekOffset(1)?.value === "each") stmt = this.parseForEachStatement();
     else if (this.check("VARIABLE")) {
       throw new ParseError(
         `Unexpected '$${this.peek().value}'. Use 'let $${this.peek().value} = …' to declare a variable`,
@@ -715,14 +796,64 @@ class Parser {
     if (!this.check("VARIABLE")) {
       throw new ParseError(`Expected $variable after 'let', got '${this.peek().value}'`, this.peek());
     }
-    const name = this.consume("VARIABLE").value;
+    const nameTok = this.consume("VARIABLE");
+    const name = nameTok.value;
+    if (this.loopNames.includes(name)) {
+      throw new ParseError(`'$${name}' is already used by the for each around it`, nameTok);
+    }
     if (!this.check("ASSIGN")) {
       throw new ParseError(`Expected '=' after 'let $${name}', got '${this.peek().value}'`, this.peek());
     }
     this.consume("ASSIGN");
+    if (this.check("KEYWORD") && MULTI_TARGETS.has(this.peek().value)) {
+      const list = this._parseOptionalSetFilters(this.consume("KEYWORD").value);
+      if (!STATEMENT_END_TOKENS.has(this.tokens[this.pos]?.type)) {
+        throw new ParseError("A list can't be used in math. Use (count of …) for a number", this.peek());
+      }
+      this.consumeStatementEnd();
+      return { type: "LetStatement", name, list, polarity: null };
+    }
     const expr = this._parseMainExpr();
     this.consumeStatementEnd();
     return { type: "LetStatement", name, expr, polarity: null };
+  }
+
+  parseForEachStatement() {
+    this.consume("IDENT", "for");
+    this.consume("IDENT", "each");
+    const list = this._parseListRef("for each");
+    this.consume("KEYWORD", "as");
+    if (!this.check("VARIABLE")) {
+      throw new ParseError(`Expected $name after 'as', got '${this.peek().value}'`, this.peek());
+    }
+    const nameTok = this.consume("VARIABLE");
+    const name = nameTok.value;
+    if (this.loopNames.includes(name)) {
+      throw new ParseError(`'$${name}' is already used by a for each around this one`, nameTok);
+    }
+    if (!this.check("COLON")) {
+      throw new ParseError(`Expected ':' after 'as $${name}', got '${this.peek().value}'`, this.peek());
+    }
+    this.consume("COLON");
+    this.loopNames.push(name);
+    const body = this.check("LBRACE") ? this.parseStatementGroup() : this.parseStatement();
+    this.loopNames.pop();
+    if (body.type === "LetStatement") {
+      throw new ParseError("'let' can't be the body of a for each", this.peek());
+    }
+    return { type: "ForEachStatement", list, name, body, polarity: null };
+  }
+
+  parseStatementGroup() {
+    const open = this.consume("LBRACE");
+    const statements = [];
+    while (!this.check("RBRACE")) {
+      if (this.check("EOF") || this.check("TRIGGER")) throw new ParseError("Missing '}' to close the '{'", open);
+      statements.push(this.parseStatement());
+    }
+    this.consume("RBRACE");
+    this.consumeStatementEnd();
+    return { type: "StatementGroup", statements, polarity: null };
   }
 
   parseRollStatement() {
@@ -971,7 +1102,8 @@ class Parser {
       return parseAccessorExpression(this.consume("ACCESSOR").value);
     }
     if (this.check("VARIABLE")) {
-      return { type: "Variable", name: this.consume("VARIABLE").value };
+      const name = this.consume("VARIABLE").value;
+      return this.check("DOT") ? this._parsePathRest(`$${name}`) : { type: "Variable", name };
     }
     if (this.check("STRING")) {
       const name = this.consume("STRING").value;
@@ -992,15 +1124,7 @@ class Parser {
       && EXPR_PATH_ROOTS.has(this.peek().value)
       && this._peekOffset(1)?.type === "DOT"
     ) {
-      const segments = [this.advance().value];
-      while (this.check("DOT")) {
-        this.advance();
-        if (this.check("STRING")) segments.push(this.consume("STRING").value);
-        else if (this.check("IDENT")) segments.push(this.consume("IDENT").value);
-        else if (this.check("KEYWORD")) segments.push(this.consume("KEYWORD").value);
-        else throw new ParseError(`Expected path segment after '.', got '${this.peek().value}'`, this.peek());
-      }
-      return { type: "Path", segments };
+      return this._parsePathRest(this.advance().value);
     }
     // A bare status name reads its stack count on self.
     if (this.check("IDENT") && this._isBareStatusAmountIdent(this.peek().value)) {
@@ -1008,6 +1132,18 @@ class Parser {
       return { type: "Path", segments: ["self", "status", name] };
     }
     throw new ParseError(`Unexpected token in amount: '${this.peek().value}'`, this.peek());
+  }
+
+  _parsePathRest(root) {
+    const segments = [root];
+    while (this.check("DOT")) {
+      this.advance();
+      if (this.check("STRING")) segments.push(this.consume("STRING").value);
+      else if (this.check("IDENT")) segments.push(this.consume("IDENT").value);
+      else if (this.check("KEYWORD")) segments.push(this.consume("KEYWORD").value);
+      else throw new ParseError(`Expected path segment after '.', got '${this.peek().value}'`, this.peek());
+    }
+    return { type: "Path", segments };
   }
 
   /** Ident that can start an amount (not a pool noun like `hp`). */
@@ -1085,9 +1221,7 @@ class Parser {
 
   parseCondLhs() {
     if (this.check("KEYWORD") && FLAG_KEYWORDS.has(this.peek().value)) return this.parseFlagExpr();
-    if (this.check("VARIABLE")) {
-      return { type: "ACCESSOR", expr: { type: "Variable", name: this.consume("VARIABLE").value } };
-    }
+    if (this.check("VARIABLE")) return { type: "ACCESSOR", expr: this._parseMainFactor() };
     if (this.check("ACCESSOR")) {
       const raw = this.consume("ACCESSOR").value;
       return { type: "ACCESSOR", expr: parseAccessorExpression(raw) };
@@ -1103,6 +1237,8 @@ class Parser {
     let flagTarget = "self";
     if (flag === "hasFlag") {
       if (this._isFlagHostAhead()) flagTarget = this._parseFlagHost();
+    } else if (this.check("VARIABLE")) {
+      flagTarget = `$${this.consume("VARIABLE").value}`;
     } else if (this.check("KEYWORD") && ALL_TARGETS.has(this.peek().value)) {
       flagTarget = this.consume("KEYWORD").value;
     }
@@ -1545,9 +1681,10 @@ class Parser {
       return stmt;
     }
 
-    const actions = this.parseNaturalActionChain();
-    this.consumeStatementEnd();
-    const stmt = { type: "Statement", condition: packConditions(pre), actions, polarity: null };
+    const stmt = this.check("LBRACE")
+      ? { ...this.parseStatementGroup(), condition: packConditions(pre) }
+      : { type: "Statement", condition: packConditions(pre), actions: this.parseNaturalActionChain(), polarity: null };
+    if (stmt.type === "Statement") this.consumeStatementEnd();
     if (roll) stmt.roll = roll;
     const packedPost = packConditions(post);
     if (packedPost) stmt.postCondition = packedPost;
@@ -1593,8 +1730,8 @@ class Parser {
     } else if (this.check("NUMBER")) {
       const amount = this.consume("NUMBER").value;
       const tok = this.peek();
-      if (!ALL_TARGETS.has(tok.value)) throw new ParseError(`Expected target in 'require', got '${tok.value}'`, tok);
-      const tgt = this.consume("KEYWORD").value;
+      if (tok.type !== "VARIABLE" && !ALL_TARGETS.has(tok.value)) throw new ParseError(`Expected target in 'require', got '${tok.value}'`, tok);
+      const tgt = tok.type === "VARIABLE" ? `$${this.advance().value}` : this.consume("KEYWORD").value;
       const sName = this.parseStatusName();
       lhs = { type: "ACCESSOR", expr: { type: "Path", segments: [tgt, "status", sName] } };
       operator = ">=";
@@ -2085,7 +2222,7 @@ class Parser {
     const target = this._parseOptionalOnOrToTarget() ?? "self";
     if (!SINGLE_TARGETS.has(target)) {
       throw new ParseError(
-        `Expected message speaker (${SINGLE_TARGET_HINT}), got '${target}'`,
+        `Expected message speaker (${SINGLE_TARGET_HINT}), got '${target.base ?? target}'`,
         this.peek()
       );
     }
@@ -2619,8 +2756,8 @@ class Parser {
     if (this.check("KEYWORD", "on")) {
       this.consume("KEYWORD", "on");
       const tok = this.peek();
-      if (!ALL_TARGETS.has(tok.value)) throw new ParseError(`Expected target after 'on' in spend, got '${tok.value}'`, tok);
-      spendTarget = this.consume("KEYWORD").value;
+      if (tok.type !== "VARIABLE" && !ALL_TARGETS.has(tok.value)) throw new ParseError(`Expected target after 'on' in spend, got '${tok.value}'`, tok);
+      spendTarget = tok.type === "VARIABLE" ? `$${this.advance().value}` : this.consume("KEYWORD").value;
     }
 
     this.consume("KEYWORD", "to");
@@ -2670,6 +2807,8 @@ class ExprParser {
   constructor(tokens) { this.tokens = tokens; this.pos = 0; }
 
   peek() { return this.tokens[this.pos]; }
+
+  advance() { return this.tokens[this.pos++]; }
 
   expect(type, value) {
     const tok = this.tokens[this.pos];
@@ -2734,7 +2873,10 @@ class ExprParser {
     }
     if (this.check("NUMBER")) return { type: "Num",  value: Number(this.expect("NUMBER").value) };
     if (this.check("DICE"))   return { type: "Dice", formula: this.expect("DICE").value };
-    if (this.check("VARIABLE")) return { type: "Variable", name: this.expect("VARIABLE").value };
+    if (this.check("VARIABLE")) {
+      const name = this.expect("VARIABLE").value;
+      return this.check("DOT") ? this.parsePathRest(`$${name}`) : { type: "Variable", name };
+    }
     if (this.check("STRING")) {
       const name = this.expect("STRING").value;
       return { type: "Path", segments: ["self", "status", name] };
@@ -2746,16 +2888,34 @@ class ExprParser {
         this.expect("IDENT");
         return { type: "EffectN" };
       }
+      if (this.peek().value === "count" && next?.type === "IDENT" && next.value === "of") return this.parseCount();
       if (next?.type === "LPAREN") return this.parseCall();
-      const segments = [this.expect("IDENT").value];
-      while (this.check("DOT")) {
-        this.expect("DOT");
-        segments.push(this.check("STRING") ? this.expect("STRING").value : this.expect("IDENT").value);
-      }
       // Named roll binds take precedence over status stacks.
-      return { type: "Path", segments };
+      return this.parsePathRest(this.expect("IDENT").value);
     }
     throw new ParseError(`Unexpected token in expression: '${this.peek().value}'`, this.peek());
+  }
+
+  parsePathRest(root) {
+    const segments = [root];
+    while (this.check("DOT")) {
+      this.expect("DOT");
+      segments.push(this.check("STRING") ? this.expect("STRING").value : this.expect("IDENT").value);
+    }
+    return { type: "Path", segments };
+  }
+
+  parseCount() {
+    this.expect("IDENT", "count");
+    this.expect("IDENT", "of");
+    if (this.check("VARIABLE")) return { type: "Count", list: `$${this.expect("VARIABLE").value}` };
+    const tok = this.peek();
+    if (tok.type !== "IDENT" || !MULTI_TARGETS.has(tok.value)) {
+      throw new ParseError(`Expected enemies, allies, all or a $list after 'count of', got '${tok.value}'`, tok);
+    }
+    const base = this.expect("IDENT").value;
+    const filters = readSetFilters(this, () => ({ type: "ACCESSOR", expr: this.parseExpr() }));
+    return { type: "Count", list: filters.length ? { type: "Set", base, filters } : base };
   }
 
   parseCall() {

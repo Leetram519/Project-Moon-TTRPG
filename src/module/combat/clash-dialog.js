@@ -43,7 +43,7 @@ import { canPayReactionForDeclaration, combatantForReactionToken } from "../acti
 import { ACTION_KINDS } from "../action-economy/kinds.js";
 import { findRelationshipForTarget } from "../grapple/grapple-state.js";
 import { cancelButton, confirmButton, itemPickerHost, itemPickerRows, pickRadioRow, waitForWindowChoice } from "../apps/dialog-wait.js";
-import { buildItemEffectsTooltip } from "../effects/effect-summary.js";
+import { buildItemEffectsTooltip, enrichItemDescription } from "../effects/effect-summary.js";
 
 function canBreakFreeAfterHit(actor, combatant, combat) {
   if (!combatant || !combat) return false;
@@ -149,15 +149,19 @@ export async function showRetaliationDialog(actor, state, {
     : null;
 
   // the hover card for whatever each dropdown has selected
+  const hoverIds = [...new Set([...equippedWeapons, ...equippedOutfits, ...skills, ...appliedTools].map((entry) => entry.id))];
   const effects = Object.fromEntries(await Promise.all(
-    [...new Set([...equippedWeapons, ...equippedOutfits, ...skills, ...appliedTools].map((entry) => entry.id))]
-      .map(async (id) => [id, await buildItemEffectsTooltip(actor.items.get(id))]),
+    hoverIds.map(async (id) => [id, await buildItemEffectsTooltip(actor.items.get(id))]),
+  ));
+  const descriptions = Object.fromEntries(await Promise.all(
+    hoverIds.map(async (id) => [id, await enrichItemDescription(actor.items.get(id))]),
   ));
 
   const templateData = {
     actor,
     state,
     effects,
+    descriptions,
     equippedWeapons,
     equippedOutfits,
     skills,

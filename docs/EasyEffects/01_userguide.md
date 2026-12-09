@@ -21,11 +21,12 @@ This guide is for **Game Masters and content creators** who want to write effect
 7. [Conditions](#conditions)
 8. [Chaining Actions (](#chaining-actions-and)`and`[)](#chaining-actions-and)
 9. [Scaling with](#scaling-with-per) `per`
-10. [Flags (boolean checks)](#flags-boolean-checks)
-11. [Metadata flags](#metadata-flags)
-12. [Comments](#comments)
-13. [Full Examples](#full-examples)
-14. [Quick Reference Card](#quick-reference-card)
+10. [Lists and](#lists-and-for-each) `for each`
+11. [Flags (boolean checks)](#flags-boolean-checks)
+12. [Metadata flags](#metadata-flags)
+13. [Comments](#comments)
+14. [Full Examples](#full-examples)
+15. [Quick Reference Card](#quick-reference-card)
 
 ---
 
@@ -615,6 +616,26 @@ lose 1 "Stagger Fragile" on self;
 
 Single-word names don't need quotes, but you can add them if you want. Reserved words (`half`, `double`, `halve`, `convert`, `by`, …) must be quoted too: `gain 1 "Double"`.
 
+## Area targets
+
+You can filter `enemies`, `allies` and `all` to whoever is near someone:
+
+```
+[On Hit]
+inflict 1 Burn on enemies within 1 of target except target;
+
+[Turn Start]
+gain 1 Haste on allies within 3 of self;
+heal 2 hp damage to allies adjacent to self;
+```
+
+- `within N of <who>` is everyone up to N squares away.
+  - `<who>` counts too if they are in the group. Add `except <who>` to skip them.
+- `adjacent to <who>` is everyone exactly 1 square away.
+- `except <who>` leaves that character out.
+- `<who>` is **one** character: `self` · `target` · `ally` · `attacker` · `originator` · `burster` · `burstee` · `healer`.
+- N is a number or a `(…)` value like `(self.rank)`.
+
 ## Dealing damage and healing
 
 ```
@@ -955,6 +976,17 @@ require (self.status.Charge) >= 3 and (target.status.Bleed) >= 1 then gain 1 Poi
 require (self.status.Charge) > 0 then require (target.status.Bleed) > 0 then gain 1 Poise;
 ```
 
+Use `{ }` to put several statements behind one `require`:
+
+```
+require (self.status.Charge) >= 3 then {
+  gain 1 Poise;
+  lose 3 Charge;
+}
+```
+
+A `let` inside the brackets lasts until the `}`. Not allowed in `[Always Active]`.
+
 On `[On Taking Damage]`, you can gate by status source (status **name**), by whether the hit is an attack, or use a filtered trigger instead:
 
 ```
@@ -1103,6 +1135,64 @@ Simple `NdX` expands **before** the roll. 8 Critical turns `1d10 per Critical` i
 Anything else (`2d10kh`, `(1d6 + self.rank)`, …) rolls once, then multiplies that total. Flat amounts just multiply (`deal 2 per Critical` with 8 Critical is 16). `per 0` is 0.
 
 `gain` / `lose` / `inflict` take `per` the same way, including in `[Always Active]` (still no dice there).
+
+---
+
+
+
+# Lists and `for each`
+
+`let` can also store multiple characters:
+
+```
+[Clash Win]
+let $foes = enemies within 2 of target;
+power up attack 1 per (count of $foes);
+```
+
+This reads as: *"Power up attack by 1 for each enemy within 2 squares of the target."*
+
+- `let $name = <group>;` stores the group for the rest of the block. A group is `enemies`, `allies` or `all`, with or without [Area targets](#area-targets).
+- The characters are picked **once**, when that line runs.
+- `(count of $foes)` is how many characters are in the varaible. `(count of enemies)` and `(count of allies adjacent to self)` also work.
+- `count of` works anywhere a `(…)` value does: amounts, `per`, `require`, message text.
+
+`for each` runs a statement once for every character in a group:
+
+```
+[Turn Start]
+for each enemies within 2 of self as $e:
+  require ($e.status.Burn) >= 3 then
+    deal 2 hp damage to $e and halve Burn on $e;
+```
+
+This reads as: *"Every enemy within 2 squares that has 3 or more Burn takes 2 damage and loses half of it."*
+
+- Syntax: `for each <group or $list> as $e: <statement>;`
+- `$e` is the current character (it's a variable so name it whatever).
+- Anything that takes `on enemies` takes `on $e` (`halve Burn on $e`, `lose all Bleed on $e`, `proc Shock on $e`, …).
+- `spend 2 Burn on $e to …`, `require 3 $e Burn then …`, `hasStatus Burn $e` and flags (`set flag "marked" on $e to 1`) take it too.
+- Values can read it: `($e.hp)`, `($e.status.Burn)`, `($e.rank)`, `($e.flag.marked)`. `($e.name)` works in message text.
+- It runs **one** statement. Chain more with `and`, gate it with `require … then`, or use `{ }` for several.
+- Loops can go inside loops.
+- `$e` can't reuse a name you already gave to `let` or to a loop around it. Like `let`, it only exists in its own block.
+- A `let` can't be the loop's only statement. Inside `{ }` it's fine.
+- None of this works in `[Always Active]`. 
+
+Use `{ }` to run several statements for each character:
+
+```
+[Turn Start]
+for each enemies within 2 of self as $e: {
+  let $b = ($e.status.Burn);
+  inflict 1 Burn on $e;
+  require ($b) >= 3 then deal 2 hp damage to $e;
+}
+```
+
+- A `let` inside the brackets lasts until the `}`.
+- Brackets can go inside brackets, for loops inside loops.
+- `{ }` also works after `require … then` and `on roll … then`.
 
 ---
 
@@ -1328,6 +1418,10 @@ power down evade 1 on target;
 
 `originator` is the actor stored on the host status’s `system.origin` (who applied it). Only meaningful on **status** scripts. `burster` / `burstee` are set during Burst. `healer` is set on `[On Heal]` / `[On Being Healed]`.
 
+`enemies` / `allies` / `all` are the combatants in the current combat. Factions decide who is who when both characters have one (set up in the Factions settings, picked in Token Config)
+
+Narrow them down with `within N of <who>` / `adjacent to <who>` / `except <who>` (see [Area targets](#area-targets)). `$e` in a `for each` and a `let` list are targets too (see [Lists and `for each`](#lists-and-for-each)).
+
 ## Actions
 
 
@@ -1340,6 +1434,8 @@ power down evade 1 on target;
 | `burst <Status> [on\|to <target>]`                                                       | Status-local `[On Burst]`, then global `[On <Status> Burst]` (defaults to `self`)                                                                   |
 | `proc <Name> [on\|to <focus>] [targeting <actor>] [with … as …]`                         | Named proc -> `[On <Name>]` (Crit/Dev/custom); optional bind carries                                                                                |
 | `let $name = <expr>`                                                                    | Bind a value for this trigger block (`($name)`); cannot redeclare                                                                                   |
+| `let $name = <group>`                                                                   | Store a group of characters (`enemies within 2 of target`, …) for this trigger block                                                                |
+| `for each <group\|$list> as $e: <statement>`                                             | Run one statement for each character, with `$e` as that character (several go in `{ }`)                                                             |
 | `instant <Status>[, …]`                                                                 | `[Always Active]` on the used kit: those statuses apply live this clash                                                                             |
 | `gain <N> <Status> [on <target>]`                                                       | Add N stacks (target defaults to `self`)                                                                                                            |
 | `inflict <N> <Status> [on <target>]`                                                    | Add N stacks (target defaults to `target`)                                                                                                          |
@@ -1403,6 +1499,7 @@ power down evade 1 on target;
 | `self.status.Tremor.pending`                                                     | Stacks of Tremor waiting to arrive (`next round` / `next turn`). Not counted in `status.Tremor` |
 | `self.flag.<key>` / `item.flag.<key>` / `combat.flag.<key>` / `event.flag.<key>` | Metadata flag (missing is 0)                                                                  |
 | `self.uuid` / `self.id` / `self.name`                                            | This actor’s UUID / id / name (`(self)` alone -> name)                                        |
+| `self.faction`                                                                   | This actor’s faction name (empty if none)                                                     |
 | `item.origin`                                                                    | Applier UUID on the status/item running this script                                           |
 | `originator` / `originator.name` / `.uuid`                                       | Who applied this status (status scripts; bare -> name)                                        |
 | `clash.margin`                                                                   | How much the winner won by on `[Clash Win]`. On `[Clash Lose]`: defender roll − attacker roll |
@@ -1425,6 +1522,8 @@ power down evade 1 on target;
 ## Math
 
 `+` `-` `*` `/` `%` (modulo) `//` or `//f` (floor) · `//c` (ceil). All are usable inside `( )`.
+
+`(count of enemies within 2 of self)` and `(count of $foes)` count characters.
 
 ### Percent of max (`%` postfix)
 

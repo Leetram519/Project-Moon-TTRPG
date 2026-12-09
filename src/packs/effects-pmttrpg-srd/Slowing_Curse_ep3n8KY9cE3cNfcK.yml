@@ -40,6 +40,7 @@ system:
   easyEffects: |-
     [On DevastatingHit]
     inflict 2 "Bind" next round;
+    inflict 2 "Bind" next round on enemies adjacent to target;
 effects: []
 sort: 100000
 ownership:

@@ -188,6 +188,12 @@ export function tokenize(source) {
       continue;
     }
 
+    if (source[i] === "{" || source[i] === "}") {
+      tokens.push({ type: source[i] === "{" ? "LBRACE" : "RBRACE", value: source[i] });
+      i++;
+      continue;
+    }
+
     if (source[i] === ".") {
       tokens.push({ type: "DOT", value: "." });
       i++;

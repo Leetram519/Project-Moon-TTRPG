@@ -52,6 +52,7 @@
               data-item-id="{{id}}"
               data-item-name="{{name}}"
               data-effects="{{lookup @root.effects id}}"
+              data-description="{{lookup @root.descriptions id}}"
               data-affordable="{{#if (eq affordable false)}}0{{else}}1{{/if}}"
               {{#if (eq ../type "counter")}}
               data-in-range="{{#if inRange}}1{{else}}0{{/if}}"
@@ -114,6 +115,7 @@
         data-item-id="{{id}}"
         data-item-name="{{name}}"
         data-effects="{{lookup @root.effects id}}"
+        data-description="{{lookup @root.descriptions id}}"
         hidden
       ></span>
     {{/each}}
@@ -141,6 +143,7 @@
         data-remaining="{{remaining}}"
         data-consumes="{{#if consumes}}1{{else}}0{{/if}}"
         data-effects="{{lookup @root.effects id}}"
+        data-description="{{lookup @root.descriptions id}}"
         hidden
       ></span>
     {{/each}}

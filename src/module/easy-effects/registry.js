@@ -1129,8 +1129,9 @@ export async function emitClashResolved(payload = {}, { fireHook = true } = {}) 
           const context = def.buildContext(payload, item);
           if (!context) continue;
           const instantNames = instantNamesForSideItem(item, payload);
-          if (clash) {
-            clash.statusApplyFilter = instantNames.size
+          const filterClash = clash ? context.clash : null;
+          if (filterClash) {
+            filterClash.statusApplyFilter = instantNames.size
               ? instantStatusFilter(instantNames, "except")
               : null;
           }
@@ -1142,7 +1143,7 @@ export async function emitClashResolved(payload = {}, { fireHook = true } = {}) 
               err
             );
           } finally {
-            if (clash) clash.statusApplyFilter = null;
+            if (filterClash) filterClash.statusApplyFilter = null;
           }
         }
         await runActorScriptsForDef(def, payload, emission);
@@ -1225,13 +1226,13 @@ async function applyInstantClashStatuses(payload) {
       if (!names.size) continue;
       const context = def.buildContext(payload, item);
       if (!context) continue;
-      clash.statusApplyFilter = instantStatusFilter(names, "only");
+      context.clash.statusApplyFilter = instantStatusFilter(names, "only");
       try {
         await runItemEasyEffects(item, def.triggerName, context);
       } catch (err) {
         console.error(`[EasyEffects] instant ${def.triggerName} failed on '${item?.name}':`, err);
       } finally {
-        clash.statusApplyFilter = null;
+        context.clash.statusApplyFilter = null;
       }
     }
   }

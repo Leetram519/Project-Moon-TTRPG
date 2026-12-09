@@ -24,9 +24,13 @@ require <N> <target> <Status> then <actions>;
 require (<expr>) <op> <value> then <actions>;
 require <cond> and <cond> then <actions>;
 require <cond> then require <cond> then <actions>;
+require <cond> then { <statement>; … }
 require <cond> then roll <dice> [as <name>];
 require <cond> then spend <N> <Status> [on <target>] to <actions>;
 on roll <dice> <op> <value> then <actions>;
+let $foes = enemies within 2 of target;
+for each <group|$list> as $e: <statement>;
+for each <group|$list> as $e: { <statement>; … }
 
 # Reactions
 gain <N> Block|Evade|Counter|Opportunity Attack Reaction [this round] [on <target>];
@@ -66,6 +70,7 @@ Filter = pool (`HP`/`ST`/`SP`/`Light`), status source name, or any `damageType` 
 
 ```
 self    target    ally    attacker    enemies    allies    all
+enemies within 2 of target except target    allies adjacent to self
 ```
 
 `attacker` is set on `[On Taking Damage]` (the actor dealing the hit).
@@ -132,6 +137,7 @@ Synced effects live between `# >>> synced effects` and `# <<< synced effects`. K
 (self.rank)    # actor value
 (1d6 + self.rank)   # dice + math
 (self.rank * 2 + 1) # full expression
+(count of enemies within 1 of self)   (count of $foes)
 ```
 
 ---

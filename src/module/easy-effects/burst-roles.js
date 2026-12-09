@@ -17,17 +17,17 @@ export function sameActor(a, b) {
   return !!key && key === actorIdentityKey(b);
 }
 
-export function selectRelativeActors(actors, self, kind, isEnemy) {
+export function selectRelativeActors(actors, self, kind, relation) {
   const all = [];
   for (const actor of actors ?? []) {
     if (actor) all.push(actor);
   }
   if (kind === "all") return all;
   if (kind === "enemies") {
-    return all.filter((actor) => !self || (!sameActor(actor, self) && isEnemy(actor, self)));
+    return all.filter((actor) => !self || (!sameActor(actor, self) && relation(actor, self) === "enemy"));
   }
   if (kind === "allies") {
-    return all.filter((actor) => Boolean(self) && !sameActor(actor, self) && !isEnemy(actor, self));
+    return all.filter((actor) => Boolean(self) && !sameActor(actor, self) && relation(actor, self) === "ally");
   }
   return null;
 }
